@@ -1,0 +1,42 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+
+  backend:
+    build: ./backend
+    env_file: .env
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_started }
+    volumes: [media:/app/media]
+
+  guest-cleanup:
+    # Deletes expired guest sessions, their datasets and temporary files once an hour.
+    build: ./backend
+    env_file: .env
+    command: ["sh", "-c", "while true; do python manage.py cleanup_guests; sleep 3600; done"]
+    depends_on: [backend]
+    volumes: [media:/app/media]
+
+  frontend:
+    build:
+      context: ./frontend
+      args: { VITE_API_URL: "" }
+    depends_on: [backend]
+    ports: ["8080:80"]
+
+volumes:
+  pgdata:
+  media:
